@@ -100,13 +100,15 @@ export class CodexRpc {
     }
   }
 }
-export async function findCodex(configured: string, t: Translate = defaultTranslate): Promise<string> {
+export async function findCodex(configured: string, t: Translate = defaultTranslate, preferDesktop = false): Promise<string> {
   const candidates: string[] = [];
   if (configured.trim()) candidates.push(configured.trim().replace(/^~(?=[/\\])/, homedir()));
   else {
     const executable = process.platform === 'win32' ? 'codex.exe' : 'codex';
+    const desktop = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
+    if (preferDesktop && process.platform === 'darwin') candidates.push(desktop);
     for (const directory of (process.env.PATH ?? '').split(delimiter)) if (directory) candidates.push(join(directory, executable));
-    candidates.push('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex', '/Applications/Codex.app/Contents/Resources/codex', '/opt/homebrew/bin/codex', '/usr/local/bin/codex', join(homedir(), '.local/bin/codex'), join(homedir(), '.cargo/bin/codex'));
+    candidates.push(desktop, '/Applications/Codex.app/Contents/Resources/codex', '/opt/homebrew/bin/codex', '/usr/local/bin/codex', join(homedir(), '.local/bin/codex'), join(homedir(), '.cargo/bin/codex'));
     try { for (const version of (await readdir(join(homedir(), '.nvm/versions/node'))).reverse()) candidates.push(join(homedir(), '.nvm/versions/node', version, 'bin/codex')); } catch { /* optional installation */ }
   }
   for (const candidate of candidates) { try { await access(candidate, constants.X_OK); return candidate; } catch { /* try next */ } }

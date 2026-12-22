@@ -266,5 +266,11 @@
   "对话与偏好保存在本笔记库的插件数据中；Codex 也保存会话记录。麦克风录音完成后上传转写，插件不保存令牌或录音文件。": "Chats and preferences are saved in this vault's plugin data; Codex also keeps session records. Audio is uploaded for transcription. Authentication tokens and recordings are not stored by the plugin.",
   "面板正在移动，请稍后重试。": "The panel is moving. Try again shortly.",
   "请先结束语音输入，再移动面板。": "Finish dictation before moving the panel.",
-  "无法在所选位置打开面板。": "Could not open the panel in that position."
+  "无法在所选位置打开面板。": "Could not open the panel in that position.",
+  "Persistent 模式": "Persistent mode",
+  "在支持的模型旁显示 ∞。长任务可能消耗更多额度。": "Show ∞ for supported models. Long tasks may use more of your quota.",
+  "请先在通用设置中开启 Persistent 模式。": "Enable Persistent mode in General settings first.",
+  "当前模型或 Codex 版本不支持 Persistent。": "This model or Codex version does not support Persistent mode.",
+  "休息中，等待下次检查": "Resting until the next check",
+  "补充指令": "Send follow-up instructions"
 }

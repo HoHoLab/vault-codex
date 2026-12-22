@@ -58,6 +58,34 @@ export class Controller {
   }
   get session() { return this.data.sessions.find(session => session.id === this.data.activeId); }
   get model() { return this.models.find(model => model.model === this.data.settings.model); }
+  // The vault saves the ordinary effort. Persistent is an explicit, temporary
+  // override so switching chats or restarting never opts a new task in.
+  private persistent = false;
+  private steering = false;
+  private sleepId = '';
+  get persistentAvailable() {
+    return this.data.settings.showPersistent && !!this.model?.supportedReasoningEfforts.some(option => option.reasoningEffort === 'persistent');
+  }
+  get persistentEnabled() {return this.persistent && this.persistentAvailable;}
+  get effort() {return this.persistentEnabled ? 'persistent' : this.data.settings.effort;}
+  get canSteer() {return this.busy && !!this.turnId && this.persistentEnabled && !this.steering;}
+  async setPersistentVisibility(show: boolean) {
+    if (this.busy || this.connecting) throw new Error(this.t('请先停止当前回复。'));
+    const settings = this.data.settings;
+    if (settings.showPersistent === show) return;
+    settings.showPersistent = show;
+    if (!show) this.persistent = false;
+    this.changed(true);
+    if (process.platform === 'darwin' && !settings.executable.trim() && this.rpc.ready) {
+      const [before, after] = await Promise.all([findCodex('', this.t, !show), findCodex('', this.t, show)]);
+      if (before !== after && !this.busy) await this.reconnect();
+    }
+  }
+  togglePersistent() {
+    if (this.busy || this.connecting || !this.persistentAvailable) return;
+    this.persistent = !this.persistent;
+    this.changed();
+  }
   get fastEnabled() {const tier = fastTier(this.model); return !!tier && this.data.settings.serviceTier === tier;}
   get serviceTier() {return this.fastEnabled ? fastTier(this.model)! : 'default';}
   toggleFast() {
@@ -71,6 +99,7 @@ export class Controller {
   }
   newSession() {
     if (this.busy || this.connecting) return;
+    this.persistent = false;
     const session: Session = {id: `draft-${randomUUID()}`, title: this.t('新对话'), updatedAt: Date.now(), messages: []};
     // Empty drafts need no permanent history entry.
     this.data.sessions = this.data.sessions.filter(item => !item.id.startsWith('draft-') || item.messages.length);
@@ -78,7 +107,7 @@ export class Controller {
   }
   selectSession(id: string) {
     if (this.busy || this.connecting) return;
-    if (this.data.sessions.some(session => session.id === id)) { this.data.activeId = id; this.approvals = []; this.changed(true); }
+    if (id !== this.data.activeId && this.data.sessions.some(session => session.id === id)) { this.persistent = false; this.data.activeId = id; this.approvals = []; this.changed(true); }
   }
   async connect() {
     if (this.rpc.ready) return;
@@ -89,7 +118,7 @@ export class Controller {
   private async connectInternal() {
     this.connecting = true; this.status = '正在连接…'; this.changed();
     try {
-      const command = await findCodex(this.data.settings.executable, this.t);
+      const command = await findCodex(this.data.settings.executable, this.t, this.data.settings.showPersistent);
       if (this.disposed) return;
       await this.rpc.connect(command, this.cwd);
       const [account, models] = await Promise.all([
@@ -98,7 +127,7 @@ export class Controller {
       this.models = models;
       this.account = account.account?.type === 'chatgpt' ? 'ChatGPT 账户' : account.account?.type === 'apiKey' ? 'API Key' : account.requiresOpenaiAuth === false ? '已配置服务' : '';
       const chosen = this.models.find(model => model.model === this.data.settings.model) ?? this.models.find(model => model.isDefault) ?? this.models[0];
-      if (chosen) this.chooseModel(chosen.model);
+      if (chosen) this.chooseModel(chosen.model); else this.persistent = false;
       this.status = this.account ? '已连接' : '已连接 · 需要登录';
     } catch (error) { this.rpc.close(); this.status = this.lastError = errorText(error); throw error; }
     finally { this.connecting = false; this.changed(true); }
@@ -114,9 +143,14 @@ export class Controller {
   chooseModel(model: string) {
     const selected = this.models.find(item => item.model === model);
     if (!selected) return;
+    if (model !== this.data.settings.model) this.persistent = false;
     this.data.settings.model = model;
+    if (!this.persistentAvailable) this.persistent = false;
     if (this.data.settings.serviceTier !== fastTier(selected)) this.data.settings.serviceTier = 'default';
-    if (!selected.supportedReasoningEfforts.some(option => option.reasoningEffort === this.data.settings.effort)) this.data.settings.effort = selected.defaultReasoningEffort;
+    const normal = selected.supportedReasoningEfforts.filter(option => option.reasoningEffort !== 'persistent');
+    if (!normal.some(option => option.reasoningEffort === this.data.settings.effort)) {
+      this.data.settings.effort = selected.defaultReasoningEffort === 'persistent' ? normal[0]?.reasoningEffort ?? '' : selected.defaultReasoningEffort;
+    }
     this.changed(true);
   }
   async login() {
@@ -130,9 +164,36 @@ export class Controller {
     this.resetConnection(); await this.connect();
   }
   private resetConnection() {this.rpc.close(); this.resumed.clear(); this.account = ''; this.appliedPreferences = undefined;}
+  private buildInput(text: string, attachments: Attachment[]) {
+    if (attachments.some(item => item.image) && this.model?.inputModalities && !this.model.inputModalities.includes('image')) throw new Error(this.t('当前模型不支持图片，请切换模型后发送。'));
+    const references = attachments.filter(item => !item.image).map(item => `\n\n<reference name=${JSON.stringify(item.name)}>\n${item.text ?? `File in vault: ${item.path}`}\n</reference>`).join('');
+    const input: UserInput[] = [{type: 'text', text: (text.trim() || this.t('请查看附件。')) + references}];
+    for (const attachment of attachments) if (attachment.image && attachment.path) input.push({type: 'localImage', path: attachment.path});
+    return input;
+  }
+  private displayInput(text: string, attachments: Attachment[]) {
+    return text.trim() + (attachments.length ? `\n\n${attachments.map(item => `📎 ${item.name}`).join('\n')}` : '');
+  }
+  async steer(text: string, attachments: Attachment[]) {
+    if (!this.canSteer || (!text.trim() && !attachments.length)) return false;
+    const session = this.session!, turnId = this.turnId;
+    const input = this.buildInput(text, attachments);
+    this.steering = true;
+    this.changed();
+    try {
+      await this.rpc.request('turn/steer', {threadId: session.id, expectedTurnId: turnId, input});
+      session.messages.push({id: `local-${randomUUID()}`, role: 'user', turnId, text: this.displayInput(text, attachments)});
+      session.updatedAt = Date.now();
+      return true;
+    } finally {this.steering = false; this.changed(true);}
+  }
   async send(text: string, attachments: Attachment[]) {
-    if (this.busy) return false;
-    if (!text.trim() && !attachments.length) return false;
+    if (this.busy || (!text.trim() && !attachments.length)) return false;
+    const command = /^\s*\/(?:persistent|goal)(?:\s+|$)/i.exec(text);
+    if (command && !this.data.settings.showPersistent) throw new Error(this.t('请先在通用设置中开启 Persistent 模式。'));
+    const requested = !!command || this.persistentEnabled;
+    const requestedModel = this.data.settings.model;
+    if (command) text = text.slice(command[0].length);
     const startedAt = Date.now();
     this.busy = true; this.status = '准备发送…'; this.changed();
     let sent = false;
@@ -144,7 +205,17 @@ export class Controller {
       // instructions are applied on resume; rejoining a loaded thread can ignore them.
       if (this.appliedPreferences !== undefined && this.appliedPreferences !== signature) this.resetConnection();
       await this.connect();
-      if (attachments.some(item => item.image) && this.model?.inputModalities && !this.model.inputModalities.includes('image')) throw new Error(this.t('当前模型不支持图片，请切换模型后发送。'));
+      if (requested) {
+        if (!this.persistentAvailable || (requestedModel && requestedModel !== this.model?.model)) {
+          throw new Error(this.t('当前模型或 Codex 版本不支持 Persistent。'));
+        }
+        this.persistent = true;
+        if (!text.trim() && !attachments.length) {
+          this.busy = false; this.status = this.account ? '已连接' : '已连接 · 需要登录'; this.changed(); return true;
+        }
+      }
+      const effort = this.effort;
+      const input = this.buildInput(text, attachments);
       const session = this.session!;
       const settings = this.data.settings;
       const policy = permissions(settings.access, this.cwd);
@@ -158,17 +229,14 @@ export class Controller {
         await this.rpc.request('thread/resume', {threadId: session.id, excludeTurns: true, ...config}); this.resumed.add(session.id);
       }
       this.appliedPreferences = signature;
-      const references = attachments.filter(item => !item.image).map(item => `\n\n<reference name=${JSON.stringify(item.name)}>\n${item.text ?? `File in vault: ${item.path}`}\n</reference>`).join('');
-      const input: UserInput[] = [{type: 'text', text: (text.trim() || this.t('请查看附件。')) + references}];
-      for (const attachment of attachments) if (attachment.image && attachment.path) input.push({type: 'localImage', path: attachment.path});
       this.pendingTurnId = `pending-${randomUUID()}`;
       (session.turns ??= []).push({id: this.pendingTurnId, status: 'inProgress', startedAt});
-      const message: Message = {id: `local-${randomUUID()}`, role: 'user', turnId: this.pendingTurnId, retryInput: {text, attachments: attachments.map(item => ({...item}))}, text: text.trim() + (attachments.length ? `\n\n${attachments.map(item => `📎 ${item.name}`).join('\n')}` : '')};
+      const message: Message = {id: `local-${randomUUID()}`, role: 'user', turnId: this.pendingTurnId, retryInput: {text, attachments: attachments.map(item => ({...item}))}, text: this.displayInput(text, attachments)};
       session.messages.push(message); session.updatedAt = Date.now();
       if (firstMessage) session.title = (text.trim() || attachments[0]?.name || this.t('新对话')).slice(0, 36);
       this.status = 'Codex 正在工作…'; this.changed(true);
       try {
-        const result = await this.rpc.request<TurnResponse>('turn/start', {threadId: session.id, input, model: settings.model || undefined, serviceTier: serviceTier === 'default' ? null : serviceTier, serviceTierForTurn: serviceTier, effort: settings.effort || undefined, cwd: this.cwd, approvalPolicy: policy.approvalPolicy, approvalsReviewer: policy.approvalsReviewer, sandboxPolicy: policy.sandboxPolicy});
+        const result = await this.rpc.request<TurnResponse>('turn/start', {threadId: session.id, input, model: settings.model || undefined, serviceTier: serviceTier === 'default' ? null : serviceTier, serviceTierForTurn: serviceTier, effort: effort || undefined, cwd: this.cwd, approvalPolicy: policy.approvalPolicy, approvalsReviewer: policy.approvalsReviewer, sandboxPolicy: policy.sandboxPolicy});
         sent = true;
         this.bindTurn(result.turn.id);
         if (!this.completed.has(result.turn.id)) this.turnId = result.turn.id;
@@ -209,6 +277,7 @@ export class Controller {
     if (!session.turns?.some(turn => turn.id === id)) (session.turns ??= []).push({id, status: 'inProgress', startedAt: Date.now()});
   }
   private finishTurn(id: string, status: TurnStatus, error?: string) {
+    this.sleepId = '';
     const turn = this.session?.turns?.find(turn => turn.id === id);
     if (turn) {
       turn.status = status; turn.error = error;
@@ -264,7 +333,11 @@ export class Controller {
     if ((event.method === 'item/started' || event.method === 'item/completed') && p.item) {
       const item = p.item;
       const status = item.status ?? (event.method === 'item/completed' ? 'completed' : 'inProgress');
-      if (item.type === 'agentMessage' || item.type === 'plan') this.upsert({id: item.id, role: 'assistant', turnId, phase: item.type === 'plan' ? 'plan' : (item.phase === 'commentary' || item.phase === 'partial_answer' || item.phase === 'final_answer') ? item.phase : undefined, text: item.text ?? '', status});
+      if (item.type === 'sleep' && this.persistentEnabled && this.busy) {
+        if (event.method === 'item/started') {this.sleepId = item.id; this.status = '休息中，等待下次检查';}
+        else if (this.sleepId === item.id) {this.sleepId = ''; this.status = 'Codex 正在工作…';}
+      }
+      else if (item.type === 'agentMessage' || item.type === 'plan') this.upsert({id: item.id, role: 'assistant', turnId, phase: item.type === 'plan' ? 'plan' : (item.phase === 'commentary' || item.phase === 'partial_answer' || item.phase === 'final_answer') ? item.phase : undefined, text: item.text ?? '', status});
       else if (item.type === 'commandExecution') this.upsert({id: item.id, role: 'tool', turnId, toolKind: 'command', title: item.command, text: item.aggregatedOutput ?? '', status});
       else if (item.type === 'fileChange') this.upsert({id: item.id, role: 'tool', turnId, toolKind: 'file', title: this.t('文件修改'), text: (item.changes ?? []).map((change) => `${change.path}\n${change.diff ?? ''}`).join('\n\n'), status});
       else if (item.type === 'mcpToolCall') this.upsert({id: item.id, role: 'tool', turnId, toolKind: 'mcp', title: `${item.server} / ${item.tool}`, text: item.error ? JSON.stringify(item.error) : item.result ? JSON.stringify(item.result, null, 2) : '', status});

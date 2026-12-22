@@ -4,7 +4,7 @@ export type PanelPlacement = 'right-sidebar' | 'left-sidebar' | 'main-tab';
 export interface Settings {
   executable: string; model: string; effort: string; serviceTier: string; access: AccessMode; autoConnect: boolean;
   language: Language; sendMode: 'enter' | 'mod-enter'; panelPlacement: PanelPlacement;
-  autoScroll: boolean; customInstructions: string; responseVerbosity: 'default' | 'low' | 'medium' | 'high';
+  autoScroll: boolean; showPersistent: boolean; customInstructions: string; responseVerbosity: 'default' | 'low' | 'medium' | 'high';
 }
 export interface ModelInfo { id: string; model: string; displayName: string; description?: string; isDefault: boolean; defaultReasoningEffort: string; supportedReasoningEfforts: {reasoningEffort: string; description: string}[]; inputModalities?: string[]; serviceTiers?: {id: string; name: string; description: string}[]; additionalSpeedTiers?: string[]; }
 export type TurnStatus = 'inProgress' | 'completed' | 'failed' | 'interrupted' | 'unconfirmed';
@@ -15,12 +15,14 @@ export interface TokenUsage {total: TokenCounts; last: TokenCounts; modelContext
 export interface Session { id: string; title: string; updatedAt: number; messages: Message[]; tokenUsage?: TokenUsage; turns?: TurnRecord[]; }
 export interface SavedData { settings: Settings; sessions: Session[]; activeId?: string; }
 export interface Attachment { id: string; name: string; path?: string; text?: string; image?: boolean; }
-export const DEFAULT_SETTINGS: Settings = { executable: '', model: '', effort: '', serviceTier: 'default', access: 'request', autoConnect: false, language: 'auto', sendMode: 'enter', panelPlacement: 'right-sidebar', autoScroll: true, customInstructions: '', responseVerbosity: 'default' };
+export const DEFAULT_SETTINGS: Settings = { executable: '', model: '', effort: '', serviceTier: 'default', access: 'request', autoConnect: false, language: 'auto', sendMode: 'enter', panelPlacement: 'right-sidebar', autoScroll: true, showPersistent: false, customInstructions: '', responseVerbosity: 'default' };
 export function normalizeSettings(saved: unknown): Settings {
   const value = saved && typeof saved === 'object' ? saved as Record<string, unknown> : {};
   const settings = {...DEFAULT_SETTINGS};
   for (const key of ['executable', 'model', 'effort', 'serviceTier', 'customInstructions'] as const) if (typeof value[key] === 'string') settings[key] = value[key];
-  for (const key of ['autoConnect', 'autoScroll'] as const) if (typeof value[key] === 'boolean') settings[key] = value[key];
+  for (const key of ['autoConnect', 'autoScroll', 'showPersistent'] as const) if (typeof value[key] === 'boolean') settings[key] = value[key];
+  // Old builds treated every catalog entry as a regular, vault-wide slider value.
+  if (settings.effort === 'persistent') settings.effort = '';
   settings.access = migrateAccess(value.access);
   if (typeof value.language === 'string' && (value.language === 'auto' || Object.hasOwn(LOCALES, value.language))) settings.language = value.language as Language;
   if (value.sendMode === 'mod-enter') settings.sendMode = value.sendMode;
@@ -28,7 +30,7 @@ export function normalizeSettings(saved: unknown): Settings {
   if (value.responseVerbosity === 'low' || value.responseVerbosity === 'medium' || value.responseVerbosity === 'high') settings.responseVerbosity = value.responseVerbosity;
   return settings;
 }
-export const EFFORT_LABELS: Record<string, string> = { none: '无', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高', ultra: 'Ultra' };
+export const EFFORT_LABELS: Record<string, string> = { none: '无', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高', ultra: 'Ultra', persistent: 'Persistent' };
 export function fastTier(model?: ModelInfo) {
   return model?.serviceTiers?.find(tier => ['fast', 'priority'].includes(tier.id))?.id ?? (model?.additionalSpeedTiers?.includes('fast') ? 'priority' : undefined);
 }

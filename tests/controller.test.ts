@@ -259,3 +259,72 @@ test('switching to a model without Fast removes the enabled state and cannot fab
     c.chooseModel('standard'); c.toggleFast(); assert.equal(c.fastEnabled, false); assert.equal(c.serviceTier, 'default');
   } finally {await c.dispose();}
 });
+
+function persistentSetup() {
+  const {c, rpc} = setup();
+  const model = (id: string, efforts: string[]) => ({
+    id, model: id, displayName: id, isDefault: false, defaultReasoningEffort: 'medium',
+    supportedReasoningEfforts: efforts.map(reasoningEffort => ({reasoningEffort, description: ''})),
+    additionalSpeedTiers: ['fast'],
+  });
+  c.models = [model('supported', ['medium', 'high', 'persistent']), model('other', ['medium'])];
+  c.chooseModel('supported');
+  return {c, rpc};
+}
+
+test('Persistent requires opt-in and native capability, never sends a slash command as plain text', async () => {
+  const {c, rpc} = persistentSetup();
+  try {
+    c.togglePersistent();
+    assert.equal(c.persistentEnabled, false);
+    await assert.rejects(c.send('/persistent test', []), /通用/);
+    c.data.settings.showPersistent = true;
+    c.chooseModel('other');
+    await assert.rejects(c.send('/goal test', []), /不支持/);
+    assert.equal(c.busy, false);
+    c.chooseModel('supported');
+    assert.equal(await c.send('/persistent', []), true);
+    assert.equal(c.effort, 'persistent');
+    assert.equal(rpc.calls.length, 0);
+    c.newSession();
+    assert.equal(c.effort, 'medium');
+    c.togglePersistent();
+    c.chooseModel('other');
+    assert.equal(c.persistentEnabled, false);
+    assert.equal(await c.send('/goals text', []), true);
+    assert.equal(rpc.calls.at(-1)?.params.input[0].text, '/goals text');
+  } finally {await c.dispose();}
+});
+
+test('Persistent uses native effort and the same permissions and Fast tier, steers during sleep and can stop', async () => {
+  const {c, rpc} = persistentSetup();
+  try {
+    Object.assign(c.data.settings, {showPersistent: true, effort: 'high', access: 'read-only'});
+    c.toggleFast();
+    await c.send('/goal check this', []);
+    const turn = rpc.calls.at(-1)!;
+    assert.equal(turn.method, 'turn/start');
+    assert.equal(turn.params.effort, 'persistent');
+    assert.equal(turn.params.input[0].text, 'check this');
+    assert.equal(turn.params.serviceTierForTurn, 'priority');
+    assert.deepEqual(turn.params.sandboxPolicy, {type: 'readOnly', networkAccess: false});
+    assert.equal(c.data.settings.effort, 'high');
+    c.togglePersistent();
+    assert.equal(c.persistentEnabled, true);
+    const params = {threadId: 'thread-1', turnId: 'turn-1', item: {id: 'sleep-1', type: 'sleep'}};
+    rpc.push({method: 'item/started', params});
+    assert.match(c.status, /休息/);
+    const pending = c.steer('new constraint', [{id: 'i', name: 'image', image: true, path: '/vault/i.png'}]);
+    assert.equal(await c.steer('duplicate', []), false);
+    assert.equal(await pending, true);
+    assert.deepEqual(rpc.calls.at(-1), {method: 'turn/steer', params: {threadId: 'thread-1', expectedTurnId: 'turn-1', input: [{type: 'text', text: 'new constraint'}, {type: 'localImage', path: '/vault/i.png'}]}});
+    rpc.push({method: 'item/completed', params});
+    assert.equal(c.status, 'Codex 正在工作…');
+    await c.stop();
+    assert.equal(rpc.calls.at(-1)?.method, 'turn/interrupt');
+    rpc.push({method: 'turn/completed', params: {threadId: 'thread-1', turn: {id: 'turn-1', status: 'interrupted'}}});
+    assert.equal(await c.steer('too late', []), false);
+    c.togglePersistent();
+    assert.equal(c.effort, 'high');
+  } finally {await c.dispose();}
+});

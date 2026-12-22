@@ -21,7 +21,7 @@ export class InfoModal extends Modal {
     const row = (label: string, value: string) => {list.createEl('dt', {text: label}); list.createEl('dd', {text: value});};
     row(this.t('状态'), c.status); row(this.t('账户'), c.account || this.t('未登录 / 未读取'));
     row(this.t('模型'), (c.model?.displayName ?? settings.model) || this.t('尚未选择'));
-    row(this.t('推理强度'), this.t(EFFORT_LABELS[settings.effort] ?? settings.effort) || this.t('默认'));
+    row(this.t('推理强度'), this.t(EFFORT_LABELS[c.effort] ?? c.effort) || this.t('默认'));
     row('Fast', c.fastEnabled ? this.t('已开启') : this.t('已关闭'));
     row(this.t('权限模式'), `${this.t(ACCESS_LABELS[settings.access])} · ${this.t(ACCESS_DESCRIPTIONS[settings.access])}`);
     row(this.t('笔记库'), c.cwd); row(this.t('会话'), c.session?.id.startsWith('draft-') ? this.t('尚未发送') : c.session?.id ?? this.t('无'));

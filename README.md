@@ -51,6 +51,17 @@ These labels follow your selected interface language. On macOS, executable disco
 - **Read progress:** after a turn finishes, the elapsed-time control can reveal its recorded process. The final response is rendered as Markdown and has a copy button.
 - **Dictate:** click the microphone, grant microphone access if requested, and finish the recording to transcribe it into the draft. The text is sent as a chat message only when you send the draft.
 
+## Persistent mode
+
+Enable **Persistent mode** under **General** in Vault Codex. Connect, select a supported model such as GPT-6.3 Astra, and click **∞** beside the reasoning slider. Check that **Persistent** appears in the composer before sending. You can also enter `/persistent` or `/goal` followed by your task. A command alone activates the mode without sending a task.
+
+- Click ∞ again to restore your previous effort. Switching chats or models or restarting the plugin clears the selection.
+- While Codex works or rests, use the send shortcut or the purple arrow to add instructions to the same turn. The square button stops work. Permissions and approvals are unchanged. Keep Obsidian and local Codex running.
+- The setting is off by default. Long tasks can use more of your quota. The ∞ button requires a model that advertises `persistent` in the local Codex catalog. Unsupported commands preserve the draft and show a notice. Legacy Goal mode is unavailable.
+- On macOS, enabling the setting prefers the Codex executable bundled with the ChatGPT desktop app during automatic discovery. An explicit executable path always wins. If ∞ is missing, check your model and CLI version and reconnect.
+
+See the [OpenAI long-running work guide and demo](https://learn.chatgpt.com/docs/long-running-work?surface=app).
+
 ## Preferences
 
 The settings page groups general preferences, assistant behavior, connection/account controls, and advanced settings. Choose the interface language, Enter or Ctrl/Command+Enter to send, right/left sidebar or main-tab placement, and automatic scrolling. Shift+Enter always adds a line. Scrolling up pauses automatic following while you read.

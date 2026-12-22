@@ -249,3 +249,50 @@ test('approval cards preserve question choices, secret answers, and explicit per
     assert.equal((env.document.querySelector('.codex-approval-buttons .mod-cta') as any).disabled, true);
   } finally {await env.close();}
 });
+
+test('Persistent has an opt-in infinity button, a fixed slider and independent stop and steer actions', async () => {
+  const env = await environment();
+  try {
+    const c = env.plugin.controller, root = env.view.contentEl;
+    c.models = [{model: 'test', displayName: 'Test', defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low','medium','ultra','persistent'].map(reasoningEffort => ({reasoningEffort}))}];
+    c.chooseModel('test');
+    await tick();
+    const open = () => root.querySelector('.codex-effort-button').click();
+    open();
+    assert.equal(root.querySelector('.codex-persistent'), null);
+    assert.equal(root.querySelector('.codex-effort-slider').max, '2');
+    open();
+    const setting = [...env.plugin.settingsTab.containerEl.querySelectorAll('.setting-item')].find(el => el.textContent.includes('Persistent'));
+    const toggle = setting.querySelector('input');
+    toggle.checked = true; toggle.dispatchEvent(new env.win.Event('change'));
+    await tick();
+    open();
+    const button = root.querySelector('.codex-persistent'), slider = root.querySelector('.codex-effort-slider');
+    slider.value = '2'; slider.dispatchEvent(new env.win.Event('input'));
+    button.click(); await tick();
+    assert.equal(slider.disabled, true);
+    assert.equal(button.getAttribute('aria-pressed'), 'true');
+    assert.equal(root.querySelector('.codex-current-effort').textContent, 'Persistent');
+    button.click();
+    assert.equal(c.effort, 'ultra'); assert.equal(slider.disabled, false);
+    button.click();
+    root.querySelector('.codex-effort-top > button:last-child').click();
+    assert.equal(c.effort, 'medium');
+    assert.equal(slider.disabled, false);
+    button.click();
+    c.rpc.ready = true;
+    const calls: any[] = [];
+    c.rpc.request = async (method: string, params: any) => {calls.push({method, params}); return {turn:{id:'active'}};};
+    await c.send('initial', []); await tick();
+    const input = root.querySelector('.codex-input');
+    input.value = 'followup'; input.dispatchEvent(new env.win.Event('input'));
+    assert.equal(root.querySelector('.codex-steer').hidden, false);
+    assert.equal(root.querySelector('.codex-send').disabled, false);
+    root.querySelector('.codex-steer').click(); await tick();
+    assert.equal(calls.at(-1).method, 'turn/steer');
+    assert.equal(input.value, '');
+    assert.deepEqual([...root.querySelectorAll('.codex-message-user')].map(el=>el.textContent), ['原始问题','initial','followup']);
+    root.querySelector('.codex-send').click(); await tick();
+    assert.equal(calls.at(-1).method, 'turn/interrupt');
+  } finally {await env.close();}
+});

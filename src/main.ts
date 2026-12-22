@@ -47,6 +47,7 @@ export default class CodexPlugin extends Plugin {
   }
   async setPreference<K extends keyof Settings>(key: K, value: Settings[K]) {
     if (key === 'panelPlacement') await this.movePanel(value as PanelPlacement);
+    if (key === 'showPersistent') return this.controller.setPersistentVisibility(Boolean(value));
     this.controller.data.settings[key] = value;
     if (key === 'language') {
       for (const localize of this.localizeCommands) localize();

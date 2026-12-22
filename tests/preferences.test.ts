@@ -48,3 +48,10 @@ test('assistant instructions protect the actual configured vault directory', () 
   assert.ok(preferences.developerInstructions.includes('unless the user explicitly requests it'));
   assert.ok(!preferences.developerInstructions.includes('.obsidian'));
 });
+
+test('a saved catalog effort cannot silently opt a vault into Persistent mode', () => {
+  assert.deepEqual(normalizeSettings({effort: 'persistent'}), DEFAULT_SETTINGS);
+  const restored = normalizeSettings({showPersistent: true, effort: 'high'});
+  assert.equal(restored.showPersistent, true);
+  assert.equal(restored.effort, 'high');
+});

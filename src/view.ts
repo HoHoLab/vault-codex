@@ -60,6 +60,7 @@ export class CodexView extends ItemView {
   private messageList!: HTMLElement;
   private statusEl!: HTMLElement;
   private connectButton!: HTMLButtonElement;
+  private steerButton!: HTMLButtonElement;
   private sendButton!: HTMLButtonElement;
   private accessButton!: HTMLButtonElement;
   private effortButton!: HTMLButtonElement;
@@ -139,7 +140,7 @@ export class CodexView extends ItemView {
     this.input = composer.createEl('textarea', {cls: 'codex-input', attr: {placeholder: '使用 Codex', rows: '1'}});
     setAccessibleName(this.input, '消息输入框');
     this.input.addEventListener('input', () => this.resizeInput());
-    this.input.addEventListener('keydown', event => {if (shouldSend(event, this.controller.data.settings.sendMode, Platform.isMacOS)) {event.preventDefault(); if (!this.controller.busy) void this.send();}});
+    this.input.addEventListener('keydown', event => {if (shouldSend(event, this.controller.data.settings.sendMode, Platform.isMacOS)) {event.preventDefault(); void this.send(this.controller.busy);}});
     const toolbar = composer.createDiv({cls: 'codex-toolbar'});
     const left = toolbar.createDiv({cls: 'codex-toolbar-left'});
     iconButton(left, 'plus', '添加笔记或图片', event => this.attachmentMenu(event));
@@ -164,6 +165,7 @@ export class CodexView extends ItemView {
     this.fastButton.hidden = true;
     this.effortButton = modelControl.createEl('button', {cls: 'codex-effort-button', attr: {type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false'}}); this.effortButton.onclick = () => this.toggleEffort();
     this.micButton = iconButton(right, 'mic', '语音输入', () => this.dictate());
+    this.steerButton = iconButton(right, 'arrow-up', '补充指令', () => {void this.send(true);}, 'codex-steer');
     this.sendButton = iconButton(right, 'arrow-up', '发送消息', () => {if (this.controller.busy) void this.controller.stop().catch(error => this.notice(error)); else void this.send();}, 'codex-send');
     const transcriber = new CodexTranscriber(this.controller.rpc, request => requestUrl(request), 60000, this.t);
     this.dictation = new Dictation(root.ownerDocument.defaultView!, {
@@ -198,13 +200,23 @@ export class CodexView extends ItemView {
     const c = this.controller;
     setButtonIcon(this.sendButton, c.busy ? 'square' : 'arrow-up');
     setAccessibleName(this.sendButton, c.busy ? this.t('停止生成') : this.t('发送消息'));
-    this.sendButton.disabled = c.busy ? !c.turnId : (!this.input.value.trim() && !this.attachments.length) || c.connecting || (this.dictation?.phase ?? 'idle') !== 'idle';
+    const empty = !this.input.value.trim() && !this.attachments.length;
+    const disabled = empty || c.connecting || (this.dictation?.phase ?? 'idle') !== 'idle';
+    this.steerButton.hidden = !c.busy || !c.persistentEnabled || empty;
+    this.steerButton.disabled = disabled || !c.canSteer;
+    this.sendButton.disabled = c.busy ? !c.turnId : disabled;
   }
-  private async send() {
+  private async send(steer = false) {
     if (this.dictation && this.dictation.phase !== 'idle') return;
     const text = this.input.value; const attachments = [...this.attachments];
-    try { if (await this.controller.send(text, attachments)) {if (this.input.value === text) this.input.value = ''; this.attachments = this.attachments.filter(item => !attachments.includes(item)); this.renderAttachments(); this.resizeInput();} }
-    catch (error) {this.notice(error);}
+    try {
+      const sent = steer ? await this.controller.steer(text, attachments) : await this.controller.send(text, attachments);
+      if (sent) {
+        if (this.input.value === text) this.input.value = '';
+        this.attachments = this.attachments.filter(item => !attachments.includes(item));
+        this.renderAttachments(); this.resizeInput();
+      }
+    } catch (error) {this.notice(error);}
   }
   attach(attachment: Attachment) {if (this.attachments.some(item => item.id === attachment.id)) return; this.attachments.push(attachment); this.renderAttachments(); this.input.focus();}
   private renderAttachments() {
@@ -256,9 +268,13 @@ export class CodexView extends ItemView {
     popup.createSpan({cls: 'codex-sr-only', text: label, attr: {id: labelId}});
     this.popup = popup; this.popupAnchor = anchor; anchor.setAttribute('aria-expanded', 'true');
     const root = this.contentEl.getBoundingClientRect(); const rect = anchor.getBoundingClientRect();
-    popup.style.bottom = `${root.bottom - rect.top + 8}px`;
-    popup.style.maxHeight = `${Math.max(100, rect.top - root.top - 16)}px`;
-    if (anchor !== this.accessButton) popup.style.right = `${Math.max(12, root.right - rect.right - 44)}px`;
+    const scale = root.width / this.contentEl.clientWidth || 1;
+    popup.style.bottom = `${(root.bottom - rect.top) / scale + 8}px`;
+    popup.style.maxHeight = `${Math.max(100, (rect.top - root.top) / scale - 16)}px`;
+    if (anchor !== this.accessButton) {
+      const available = this.contentEl.clientWidth - popup.offsetWidth - 12;
+      popup.style.right = `${Math.max(12, Math.min(available, (root.right - rect.right) / scale - 12))}px`;
+    }
     return popup;
   }
   private menuKeyboard(element: HTMLElement) {
@@ -287,37 +303,56 @@ export class CodexView extends ItemView {
     popup.toggleClass('is-fast', c.fastEnabled);
     const center = top.createEl('button', {cls: 'codex-effort-summary', attr: {type: 'button', 'aria-haspopup': 'menu'}});
     setAccessibleName(center, this.t('选择模型'));
-    const effortLabel = center.createDiv({cls: 'codex-effort-value', text: this.t(EFFORT_LABELS[c.data.settings.effort] ?? '默认')});
+    const effortLabel = center.createDiv({cls: 'codex-effort-value', text: this.t(EFFORT_LABELS[c.effort] ?? '默认')});
     const modelLabel = center.createSpan({cls: 'codex-model-trigger'}); modelLabel.createSpan({text: this.modelName(c.model?.displayName ?? this.t('连接后选择模型'))}); setIcon(modelLabel.createSpan(), 'chevron-right');
     center.disabled = !c.models.length || c.busy; center.onclick = () => this.drawModels();
     let resetEffort = () => {};
     const reset = iconButton(top, 'rotate-ccw', this.t('恢复模型默认强度'), () => resetEffort());
-    const options = c.model?.supportedReasoningEfforts ?? [];
+    const options = c.model?.supportedReasoningEfforts.filter(option => option.reasoningEffort !== 'persistent') ?? [];
     reset.disabled = c.busy || !options.length;
     if (options.length) {
-      const track = popup.createDiv({cls: 'codex-slider-wrap'});
+      const row = popup.createDiv({cls: 'codex-effort-row'});
+      const track = row.createDiv({cls: 'codex-slider-wrap'});
       const labels = options.map(option => this.t(EFFORT_LABELS[option.reasoningEffort] ?? option.reasoningEffort));
       const initial = Math.max(0, options.findIndex(option => option.reasoningEffort === c.data.settings.effort));
       let labelAnimation: Animation | undefined;
       const update = (index: number, animate = false) => {
-        c.data.settings.effort = options[index].reasoningEffort;
-        effortLabel.textContent = labels[index]; popup.toggleClass('is-ultra', options[index].reasoningEffort === 'ultra');
+        effortLabel.textContent = c.persistentEnabled ? 'Persistent' : labels[index];
+        popup.toggleClass('is-ultra', !c.persistentEnabled && options[index].reasoningEffort === 'ultra');
+        popup.toggleClass('is-persistent', c.persistentEnabled);
         if (animate && effortLabel.animate && !popup.ownerDocument.defaultView!.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          labelAnimation?.cancel();
+          labelAnimation?.finish();
           labelAnimation = effortLabel.animate([{opacity: .35, transform: 'translateY(2px)'}, {opacity: 1, transform: 'translateY(0)'}], {duration: 150, easing: 'cubic-bezier(.2,.8,.2,1)'});
         }
       };
       update(initial);
       const control = this.effortSlider = new EffortSlider(track, {
         labels, index: initial, ultraIndex: options.findIndex(option => option.reasoningEffort === 'ultra'), fast: c.fastEnabled, disabled: c.busy,
-        onChange: index => {if (!c.busy) {update(index, true); c.changed(true);}},
+        onChange: index => {
+          if (c.busy || c.persistentEnabled) return;
+          c.data.settings.effort = options[index].reasoningEffort;
+          update(index, true); c.changed(true);
+        },
       });
       setAccessibleName(control.input, this.t('推理强度'));
+      let infinity: HTMLButtonElement | undefined;
+      const syncMode = () => {
+        control.setPersistent(c.persistentEnabled);
+        infinity?.setAttribute('aria-pressed', String(c.persistentEnabled));
+        update(Number(control.input.value), true);
+      };
+      if (c.persistentAvailable) {
+        infinity = iconButton(row, 'infinity', 'Persistent', () => {c.togglePersistent(); syncMode();}, 'codex-persistent');
+        infinity.setAttribute('aria-pressed', String(c.persistentEnabled));
+        control.setPersistent(c.persistentEnabled);
+      }
       resetEffort = () => {
         if (c.busy) return;
-        control.select(Math.max(0, options.findIndex(option => option.reasoningEffort === c.model?.defaultReasoningEffort))); control.input.focus();
+        if (c.persistentEnabled) {c.togglePersistent(); syncMode();}
+        control.select(Math.max(0, options.findIndex(option => option.reasoningEffort === c.model?.defaultReasoningEffort)));
+        control.input.focus();
       };
-      if (focus) control.input.focus();
+      if (focus) (control.input.disabled ? infinity ?? center : control.input).focus();
     } else popup.createDiv({cls: 'codex-popover-hint', text: this.t('连接 Codex 后加载可用模型与强度。')});
   }
   private drawModels() {
@@ -403,17 +438,21 @@ export class CodexView extends ItemView {
     this.accessButton.toggleClass('is-full', c.data.settings.access === 'full'); this.accessButton.disabled = c.busy;
     setAccessibleName(this.accessButton, this.t(ACCESS_LABELS[c.data.settings.access]));
     const modelName = (c.model?.displayName ?? c.data.settings.model).replace(/^(GPT-\d+(?:\.\d+)?)-/i, '$1 ') || this.t('选择模型');
-    const effortName = this.t(EFFORT_LABELS[c.data.settings.effort] ?? '默认');
+    const effortName = this.t(EFFORT_LABELS[c.effort] ?? '默认');
     this.effortButton.empty();
     this.effortButton.createSpan({cls: 'codex-current-model', text: modelName});
     this.effortButton.createSpan({cls: 'codex-current-effort', text: effortName});
-    this.effortButton.toggleClass('is-ultra', c.data.settings.effort === 'ultra');
+    this.effortButton.toggleClass('is-ultra', c.effort === 'ultra');
+    this.effortButton.toggleClass('is-persistent', c.persistentEnabled);
     this.fastButton.hidden = !c.fastEnabled; this.fastButton.disabled = c.busy;
     this.fastButton.setAttribute('aria-pressed', String(c.fastEnabled));
     const chevron = this.effortButton.createSpan({cls: 'codex-model-chevron', attr: {'aria-hidden': 'true'}}); setIcon(chevron, 'chevron-down');
     setAccessibleName(this.effortButton, this.t('模型：{model}，思考强度：{effort}', {model: modelName, effort: effortName}));
-    this.effortButton.disabled = c.busy;
-    if (c.busy && this.popup) this.closePopup();
+    this.effortButton.disabled = c.busy || c.connecting;
+    if (this.popup && (c.busy || c.connecting || (this.effortSlider && (
+      !!this.popup.querySelector('.codex-persistent') !== c.persistentAvailable ||
+      this.popup.classList.contains('is-persistent') !== c.persistentEnabled
+    )))) this.closePopup();
     const usage = contextUsage(c.session?.tokenUsage);
     this.activityEl.style.setProperty('--context-progress', `${usage?.percent ?? 0}%`);
     this.contextLabel.textContent = usage ? this.t('背景信息窗口：{used}% 已用，剩余 {remaining}%', {used: usage.percent, remaining: usage.remaining}) : this.t('背景信息窗口：尚无数据');

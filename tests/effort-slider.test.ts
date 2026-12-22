@@ -165,3 +165,23 @@ test('single-option and disabled sliders ignore pointer interaction; disposal st
     assert.deepEqual(e.changes, []); assert.equal(e.frames.size, 0);
   } finally {await e.close();}
 });
+
+test('Persistent cancels a pending click, locks the slider and preserves its value under reduced motion', async () => {
+  const e = setup({reduced: true});
+  try {
+    e.pointer('pointerdown', .5);
+    e.control.setPersistent(true);
+    e.pointer('pointerup', .5);
+    e.control.select(4);
+    assert.equal(e.input.disabled, true);
+    assert.equal(e.input.getAttribute('aria-valuetext'), 'Persistent');
+    assert.ok(e.arcs.length > 0);
+    assert.equal(e.frames.size, 0);
+    assert.equal(e.position, .25);
+    assert.deepEqual(e.changes, []);
+    e.control.setPersistent(false);
+    assert.equal(e.input.disabled, false);
+    assert.equal(e.input.getAttribute('aria-valuetext'), 'Medium');
+    assert.equal(e.arcs.length, 0);
+  } finally {await e.close();}
+});

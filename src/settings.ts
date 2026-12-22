@@ -21,6 +21,7 @@ export class CodexSettings extends PluginSettingTab {
         {name: t('发送方式'), desc: t('选择发送快捷键；Shift+Enter 始终换行。'), render: setting => {setting.addDropdown(dropdown => dropdown.addOption('enter', t('Enter 发送')).addOption('mod-enter', t('Ctrl / ⌘ + Enter 发送')).setValue(settings.sendMode).onChange(value => {void save('sendMode', value as Settings['sendMode']);}));}},
         {name: t('面板位置'), desc: t('选择聊天面板的位置；已打开的面板会移动并保留草稿。'), render: setting => {setting.addDropdown(dropdown => dropdown.addOption('right-sidebar', t('右侧栏')).addOption('left-sidebar', t('左侧栏')).addOption('main-tab', t('主编辑区')).setValue(settings.panelPlacement).onChange(value => {void save('panelPlacement', value as PanelPlacement);}));}},
         {name: t('自动滚动'), desc: t('回复时跟随到底部；向上阅读时暂停跟随。'), render: setting => {setting.addToggle(toggle => toggle.setValue(settings.autoScroll).onChange(value => {void save('autoScroll', value);}));}},
+        {name: t('Persistent 模式'), desc: t('在支持的模型旁显示 ∞。长任务可能消耗更多额度。'), aliases: ['persistent', 'goal'], render: setting => {setting.addToggle(toggle => toggle.setValue(settings.showPersistent).onChange(value => {void save('showPersistent', value);}));}},
       ]},
       {type: 'group', heading: t('助手'), cls: 'codex-settings-group', items: [
         {name: t('自定义助手偏好'), desc: t('本笔记库的长期要求，例如回复语言、写作风格和笔记格式。修改后从下一次发送起生效。'), render: setting => {

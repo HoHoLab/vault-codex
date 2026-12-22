@@ -25,6 +25,7 @@ export class EffortSlider {
   private target: number;
   private velocity = 0;
   private fast: boolean;
+  private persistent = false;
   private press?: Press;
   private frame?: number;
   private lastTime = 0;
@@ -77,14 +78,25 @@ export class EffortSlider {
   }
 
   private get isUltra() {return this.index === this.options.ultraIndex;}
-  private get hasParticles() {return this.fast || this.isUltra;}
+  private get hasParticles() {return this.persistent || this.fast || this.isUltra;}
   private positionFor(index: number) {return this.options.labels.length === 1 ? 1 : index / (this.options.labels.length - 1);}
 
   select(index: number) {
     if (this.disposed) return;
+    if (this.persistent) return;
     this.finishPress();
     this.changeIndex(clamp(Math.round(index), 0, this.options.labels.length - 1));
     this.target = this.positionFor(this.index);
+    this.invalidate();
+  }
+  setPersistent(enabled: boolean) {
+    if (this.disposed || this.persistent === enabled) return;
+    this.finishPress();
+    this.persistent = enabled;
+    this.input.setAttribute('aria-valuetext', enabled ? 'Persistent' : this.options.labels[this.index]);
+    this.input.disabled = enabled || this.options.disabled || this.options.labels.length === 1;
+    this.track.classList.toggle('is-persistent', enabled);
+    this.track.classList.remove('is-dot-hovered');
     this.invalidate();
   }
   setFast(fast: boolean) {if (!this.disposed) {this.fast = fast; this.invalidate();}}
@@ -206,7 +218,11 @@ export class EffortSlider {
   private draw() {
     const ctx = this.context, w = this.width, h = this.height; if (!ctx || !w) return;
     ctx.clearRect(0, 0, w, h);
-    if (this.auroraAlpha > .001) {
+    if (this.persistent) {
+      const gradient = ctx.createLinearGradient(0, 0, w, 0);
+      gradient.addColorStop(0, '#443059'); gradient.addColorStop(.58, '#8e5bb7'); gradient.addColorStop(1, '#74439e');
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h);
+    } else if (this.auroraAlpha > .001) {
       ctx.globalAlpha = this.auroraAlpha;
       const base = ctx.createLinearGradient(0, 0, w, 0);
       base.addColorStop(0, '#3549d5'); base.addColorStop(.46, '#8755f6'); base.addColorStop(1, '#8250f0');
@@ -228,7 +244,7 @@ export class EffortSlider {
       const shimmer = .52 + .16 * Math.sin(this.elapsed * 1.3 + particle.phase);
       ctx.globalAlpha = this.particleAlpha * shimmer * edge;
       ctx.fillStyle = '#fff'; ctx.beginPath();
-      ctx.arc(particle.x * w, particle.y * h + Math.sin(this.elapsed * .9 + particle.phase) * 1.5, particle.radius, 0, Math.PI * 2); ctx.fill();
+      ctx.arc(particle.x * w, particle.y * h + Math.sin(this.elapsed * .9 + particle.phase) * 1.5, particle.radius * (this.persistent ? 1.4 : 1), 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
   }

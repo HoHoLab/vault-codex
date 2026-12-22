@@ -28,7 +28,8 @@ export function conversationTurns(session?: Session): ConversationTurn[] {
       group = {id, progress: [], answers: [], notices: [], status: record?.status ?? (message.status === '发送未确认' ? 'unconfirmed' : 'completed'), error: record?.error, startedAt: record?.startedAt, durationMs: record?.durationMs};
       groups.set(id, group);
     }
-    if (message.role === 'user') group.user = message;
+    if (message.role === 'user' && group.user) group.progress.push(message);
+    else if (message.role === 'user') group.user = message;
     else if (message.role === 'tool' || message.phase === 'commentary' || message.phase === 'plan') group.progress.push(message);
     else if (message.role === 'assistant') group.answers.push(message);
     else group.notices.push(message);

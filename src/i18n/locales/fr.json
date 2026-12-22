@@ -266,5 +266,11 @@
   "对话与偏好保存在本笔记库的插件数据中；Codex 也保存会话记录。麦克风录音完成后上传转写，插件不保存令牌或录音文件。": "Discussions et préférences sont enregistrées dans les données de l’extension du coffre ; Codex garde aussi ses sessions. L’audio est envoyé pour transcription. L’extension ne conserve ni jetons d’accès ni enregistrements.",
   "面板正在移动，请稍后重试。": "Le panneau est en cours de déplacement. Réessayez dans un instant.",
   "请先结束语音输入，再移动面板。": "Terminez la dictée avant de déplacer le panneau.",
-  "无法在所选位置打开面板。": "Impossible d’ouvrir le panneau à cet emplacement."
+  "无法在所选位置打开面板。": "Impossible d’ouvrir le panneau à cet emplacement.",
+  "Persistent 模式": "Mode Persistent",
+  "在支持的模型旁显示 ∞。长任务可能消耗更多额度。": "Afficher ∞ pour les modèles compatibles. Les tâches longues peuvent consommer davantage de quota.",
+  "请先在通用设置中开启 Persistent 模式。": "Activez le mode Persistent dans les paramètres généraux.",
+  "当前模型或 Codex 版本不支持 Persistent。": "Ce modèle ou cette version de Codex ne prend pas en charge le mode Persistent.",
+  "休息中，等待下次检查": "En attente de la prochaine vérification",
+  "补充指令": "Envoyer des consignes supplémentaires"
 }

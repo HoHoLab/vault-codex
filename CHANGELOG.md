@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.15 — 2026-12-22
+
+- Add an opt-in Persistent mode button for models that advertise native support, with a fixed animated track, keyboard access, and restoration of the previous effort.
+- Support `/persistent`, `/goal`, in-turn instructions, and resting status. Keep the existing stop action and permission policy.
+- Prefer the ChatGPT desktop runtime on macOS during automatic discovery when the setting is enabled. Honor explicit executable paths.
+- Keep the selector visible in narrow and scaled panels.
+
 ## 0.1.14 — 2026-10-22
 
 - Select reasoning effort by clicking its dot, with a smooth transition between levels. Clicking empty track space or dragging no longer changes the selection; keyboard controls and reset remain available.
